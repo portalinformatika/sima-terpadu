@@ -807,6 +807,7 @@ function enterApp() {
   const all = []; (S.boot.menus || []).forEach((m) => m.tabel.forEach((t) => { if (all.indexOf(t) < 0 && S.boot.meta[t] && !BIG[t]) all.push(t); }));
   (window.requestIdleCallback || ((f) => setTimeout(f, 900)))(() => Data.prefetch(all));
   if (S.mustChange) { S.mustChange = false; setTimeout(() => openProfil(true), 600); }
+  Tour.auto();
 }
 function renderShell() {
   const b = S.boot, st = b.settings || {};
@@ -823,6 +824,7 @@ function renderShell() {
 }
 function moduleOf(code) { return (S.boot.modules || []).find((m) => m.kode === code); }
 function go(page, opt = {}) {
+  if (Tour.root && Tour.soft) Tour.end();
   if (!moduleOf(page)) page = 'beranda';
   if (S.cur === page && !opt.menu) { closeSb(); return; }
   if (S.cur && S.cur !== page && !opt.noHist) S.hist.push(S.cur);
@@ -830,7 +832,7 @@ function go(page, opt = {}) {
   Object.keys(S.pages).forEach((k) => { S.pages[k].hidden = k !== page; });
   let el = S.pages[page];
   const mod = moduleOf(page);
-  if (!el) { el = document.createElement('section'); el.className = 'pg'; $('#page').appendChild(el); S.pages[page] = el; (page === 'beranda' ? renderBeranda : renderModule)(mod, el); }
+  if (!el) { el = document.createElement('section'); el.className = 'pg'; $('#page').appendChild(el); S.pages[page] = el; (page === 'beranda' ? renderBeranda : renderModule)(mod, el); Tour.modul(mod, el); }
   else { el.hidden = false; revalidateVisible(); if (page === 'beranda') loadDash(el); }
   if (opt.menu && el._show) el._show(opt.menu);
   $('#pg-title').textContent = page === 'beranda' ? 'Dashboard Utama' : mod.label;
@@ -1391,7 +1393,7 @@ function openProfil(force) {
   f.innerHTML = (force ? '<div class="secret-note" style="margin-bottom:.8rem"><i class="bi bi-shield-exclamation"></i><span>Kata sandi Anda masih bawaan (sama dengan username). <b>Wajib diganti</b> demi keamanan.</span></div>' : '') +
     '<div style="display:flex;gap:.8rem;align-items:center;margin-bottom:1rem"><span class="avatar" style="width:52px;height:52px">' + esc(initials(b.user.nama)) + '</span><div><b>' + esc(b.user.nama) + '</b><div class="muted" style="font-size:.82rem">' + esc(b.user.username) + ' · ' + esc(b.roles.map((r) => r.nama).join(', ')) + '</div></div></div>' +
     '<form class="form" data-pw><h3 style="margin:0;font-size:.95rem">Ganti Kata Sandi</h3><div class="fld"><label>Sandi lama</label><input class="inp" type="password" name="lama" autocomplete="current-password" required></div><div class="fld"><label>Sandi baru (min. 6 karakter)</label><input class="inp" type="password" name="baru" minlength="6" autocomplete="new-password" required></div><button class="btn btn-y">Simpan Sandi Baru</button></form>' +
-    '<div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1rem;border-top:1px solid var(--line);padding-top:1rem"><button class="btn btn-ghost btn-sm" data-act="theme"><i class="bi bi-moon-stars"></i> Mode Gelap/Terang</button><button class="btn btn-ghost btn-sm" data-act="preview-portal"><i class="bi bi-globe"></i> Lihat Portal</button><button class="btn btn-danger btn-sm" data-act="logout"><i class="bi bi-box-arrow-left"></i> Keluar</button></div><p class="muted" style="font-size:.72rem;margin:.8rem 0 0">' + esc((b.app || {}).nama || 'SIMA Terpadu') + ' v' + esc((b.app || {}).versi || '') + ' · Metode PRO (REST API)</p><button class="btn btn-ghost btn-sm" data-act="keluar-semua" style="margin-top:.5rem"><i class="bi bi-phone-flip"></i> Keluar di semua perangkat</button>';
+    '<div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1rem;border-top:1px solid var(--line);padding-top:1rem"><button class="btn btn-ghost btn-sm" data-act="theme"><i class="bi bi-moon-stars"></i> Mode Gelap/Terang</button><button class="btn btn-ghost btn-sm" data-act="preview-portal"><i class="bi bi-globe"></i> Lihat Portal</button><button class="btn btn-ghost btn-sm" data-act="tour"><i class="bi bi-signpost-split"></i> Tur Aplikasi</button><button class="btn btn-danger btn-sm" data-act="logout"><i class="bi bi-box-arrow-left"></i> Keluar</button></div><p class="muted" style="font-size:.72rem;margin:.8rem 0 0">' + esc((b.app || {}).nama || 'SIMA Terpadu') + ' v' + esc((b.app || {}).versi || '') + ' · Metode PRO (REST API)</p><button class="btn btn-ghost btn-sm" data-act="keluar-semua" style="margin-top:.5rem"><i class="bi bi-phone-flip"></i> Keluar di semua perangkat</button>';
   $('[data-pw]', f).onsubmit = async (e) => { e.preventDefault(); const o = Object.fromEntries(new FormData(e.target)); try { const r = await API.call('gantiSandi', Object.assign(o, { ingat: !!(readSess() || {}).remember }), { write: true }); if (r.token) { S.token = r.token; const ss = readSess(); if (ss) { ss.token = r.token; if (ss.remember) Store.set('sess', ss); else try { sessionStorage.setItem(NS + 'sess', JSON.stringify(ss)); } catch (x) { } } } toast('Kata sandi diganti · sesi di perangkat lain diakhiri'); Modal.close(); } catch (err) { toast(err.message, 'bad'); } };
   Modal.open({ title: 'Profil & Keamanan', body: f });
 }
@@ -1435,7 +1437,7 @@ document.addEventListener('click', (e) => {
     portal: () => showPortal(),
     'preview-portal': () => { Modal.close(); showPortal({ preview: true }); },
     'back-app': () => { showView('view-app'); },
-    tugas: openTugas, profil: () => openProfil(false), quick: openQuick,
+    tugas: openTugas, profil: () => openProfil(false), quick: openQuick, tour: () => { Modal.close(); if (S.cur !== 'beranda') go('beranda'); setTimeout(() => Tour.utama(), 350); },
     retry: () => { revalidateVisible(); if (S.cur === 'beranda') loadDash(S.pages.beranda); },
     'keluar-semua': () => confirmBox('Keluar di semua perangkat?', 'Semua sesi akun ini (HP, laptop lain) akan diakhiri.', 'Keluar Semua', true).then(async (y) => { if (!y) return; try { await API.call('keluarSemua', {}, { write: true }); } catch (e) { } Modal.close(); Store.prune(); sessionEnded('Semua sesi diakhiri'); })
   }[act] || (() => { }))();
@@ -1445,6 +1447,134 @@ $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') Moda
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) Modal.close(); });
 $('#role-select').addEventListener('change', (e) => switchRole(e.target.value));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.boot && !$('#view-app').hidden) { revalidateVisible(); if (S.cur === 'beranda') loadDash(S.pages.beranda); } });
+
+
+// ---------------------------------------------------------------------
+// TUR PENGENALAN (onboarding) — sorotan elemen + kartu langkah, sesuai peran
+//  - Tur utama muncul sekali per akun setelah login pertama (bisa diulang dari Profil / menu kiri)
+//  - Petunjuk singkat (tidak menghalangi klik) saat sebuah modul dibuka pertama kali
+//  - Tersimpan di perangkat: tour:<uid>:<nama>
+// ---------------------------------------------------------------------
+const TOUR_VER = 'v1';
+const PERAN_TIP = {
+  KS: 'Pantau ringkasan semua modul, beri disposisi surat masuk, dan tanda tangani surat keluar ber-QR.',
+  WAKUR: 'Kelola jadwal, pantau jurnal mengajar, perangkat ajar, dan nilai.',
+  WAKES: 'Pantau kehadiran, prestasi, ekskul & organisasi; setujui konten portal bidang kesiswaan; lihat ringkasan BK.',
+  BK: 'Poin pelanggaran memicu rujukan otomatis. Catatan konseling bersifat rahasia dan hanya terlihat oleh BK.',
+  HUMAS: 'Kelola agenda, dokumentasi, tampilan portal, mitra, absensi pegawai, serta CRM & notifikasi WhatsApp.',
+  SARPRAS: 'Catat inventaris, proses peminjaman, laporan kerusakan, dan pengadaan barang.',
+  TU: 'Catat surat masuk & disposisi, buat surat keluar ber-QR, mutasi siswa, dan data alumni.',
+  WALAS: 'Isi absensi kelas Anda tiap hari (sekali klik "Semua Hadir"), proses izin, dan pantau siswa kelas Anda.',
+  GURU: 'Isi jurnal mengajar & nilai, laporkan pelanggaran, dan ajukan tiket layanan ke bagian mana pun.',
+  ADMIN: 'Kelola akun, peran & hak akses tanpa kode, pengaturan aplikasi, kunci rahasia, dan migrasi data.',
+  PIKET: 'Peran ini aktif otomatis di hari piket Anda: laporan KBM per jam, siswa terlambat, dan izin keluar.',
+  PEMBINA_JUR: 'Bimbing naskah tim redaksi, terbitkan PDF, lalu ajukan karya terbaik ke portal.',
+  SISWA_RED: 'Kirim naskah jurnalistik dan pantau statusnya sampai tayang di portal.'
+};
+const Tour = {
+  steps: [], i: 0, name: '', root: null, soft: false,
+  key(n) { return 'tour:' + ((S.boot && S.boot.user && S.boot.user.id) || 'x') + ':' + TOUR_VER + ':' + n; },
+  seen(n) { return !!Store.get(this.key(n)); },
+  mark(n) { Store.set(this.key(n), Date.now()); },
+  vis(el) { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && el.offsetParent !== null; },
+  pick(sel) { return (Array.isArray(sel) ? sel : [sel]).map((x) => typeof x === 'function' ? x() : $(x)).find((el) => this.vis(el)) || null; },
+  start(steps, name, soft) {
+    this.end(true);
+    this.steps = steps.filter((st) => !st.el || this.pick(st.el)); if (!this.steps.length) return;
+    this.i = 0; this.name = name; this.soft = !!soft;
+    const r = document.createElement('div'); r.className = 'tour' + (soft ? ' soft' : ''); r.setAttribute('role', 'dialog'); r.setAttribute('aria-modal', soft ? 'false' : 'true'); r.setAttribute('aria-label', 'Tur pengenalan');
+    r.innerHTML = '<div class="tour-dim"></div><div class="tour-hole"></div><div class="tour-card" tabindex="-1"><div class="tour-ico"></div><h3 class="tour-t"></h3><div class="tour-b"></div><div class="tour-foot"><span class="tour-dots"></span><span class="tour-btns"></span></div></div>';
+    document.body.appendChild(r); this.root = r;
+    r.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-tour]'); if (!b) return;
+      const a = b.dataset.tour;
+      if (a === 'next') this.go(1); else if (a === 'prev') this.go(-1); else if (a === 'skip' || a === 'done') this.end();
+      else if (a === 'menu' && b.dataset.p) { this.end(); go(b.dataset.p); }
+    });
+    this._kb = (e) => { if (!this.root) return; if (e.key === 'Escape') { e.stopPropagation(); this.end(); } else if (!this.soft && e.key === 'ArrowRight') this.go(1); else if (!this.soft && e.key === 'ArrowLeft') this.go(-1); };
+    this._rs = () => this.place();
+    document.addEventListener('keydown', this._kb, true); window.addEventListener('resize', this._rs); window.addEventListener('scroll', this._rs, true);
+    this.show();
+  },
+  go(d) { const n = this.i + d; if (n < 0) return; if (n >= this.steps.length) return this.end(); this.i = n; this.show(); },
+  show() {
+    const st = this.steps[this.i], r = this.root, last = this.i === this.steps.length - 1;
+    if (st.before) try { st.before(); } catch (e) { }
+    $('.tour-ico', r).innerHTML = st.icon ? '<i class="bi bi-' + st.icon + '"></i>' : ''; $('.tour-ico', r).hidden = !st.icon;
+    $('.tour-t', r).textContent = st.title;
+    $('.tour-b', r).innerHTML = st.html;
+    $('.tour-dots', r).innerHTML = this.steps.length > 1 ? this.steps.map((x, k) => '<i class="' + (k === this.i ? 'on' : k < this.i ? 'past' : '') + '"></i>').join('') + '<small>' + (this.i + 1) + '/' + this.steps.length + '</small>' : '';
+    $('.tour-btns', r).innerHTML = (this.soft ? '<button class="btn btn-y btn-sm" data-tour="done">Mengerti</button>'
+      : (this.i === 0 ? '<button class="btn btn-ghost btn-sm" data-tour="skip">Lewati</button>' : '<button class="btn btn-ghost btn-sm" data-tour="prev"><i class="bi bi-arrow-left"></i> Kembali</button>') +
+        '<button class="btn btn-y btn-sm" data-tour="' + (last ? 'done' : 'next') + '">' + (last ? 'Mulai Bekerja <i class="bi bi-check2"></i>' : (this.i === 0 ? 'Mulai Tur' : 'Lanjut') + ' <i class="bi bi-arrow-right"></i>') + '</button>');
+    const el = st.el ? this.pick(st.el) : null; this.target = el;
+    if (el) { const rc = el.getBoundingClientRect(); if (rc.top < 70 || rc.bottom > window.innerHeight - 20) el.scrollIntoView({ block: 'center', behavior: 'instant' in document.documentElement.style ? 'instant' : 'auto' }); }
+    this.place();
+    if (!this.soft) setTimeout(() => { const b = $('.tour-btns .btn-y', r); if (b) b.focus({ preventScroll: true }); }, 30);
+  },
+  place() {
+    const r = this.root; if (!r) return;
+    const hole = $('.tour-hole', r), card = $('.tour-card', r), el = this.target, W = window.innerWidth, H = window.innerHeight, mob = W < 700;
+    r.classList.toggle('center', !el);
+    if (!el) { hole.style.cssText = 'display:none'; card.style.cssText = ''; return; }
+    const b = el.getBoundingClientRect(), pad = 6;
+    hole.style.cssText = 'display:block;top:' + (b.top - pad) + 'px;left:' + (b.left - pad) + 'px;width:' + (b.width + pad * 2) + 'px;height:' + (b.height + pad * 2) + 'px';
+    const cw = Math.min(360, W - 24), ch = card.offsetHeight || 200;
+    let top, left;
+    if (mob) { left = 12; top = (b.top + b.height / 2 > H / 2) ? Math.max(12, b.top - ch - 16) : Math.min(H - ch - 12, b.bottom + 16); }
+    else if (b.right + cw + 24 < W && b.height > H * 0.45) { left = b.right + 18; top = Math.min(Math.max(12, b.top), H - ch - 12); }
+    else { left = Math.min(Math.max(12, b.left + b.width / 2 - cw / 2), W - cw - 12); top = b.bottom + 16 + ch < H ? b.bottom + 16 : Math.max(12, b.top - ch - 16); }
+    card.style.cssText = 'width:' + cw + 'px;top:' + top + 'px;left:' + left + 'px';
+  },
+  end(silent) {
+    if (!this.root) return;
+    if (!silent && this.name) this.mark(this.name);
+    document.removeEventListener('keydown', this._kb, true); window.removeEventListener('resize', this._rs); window.removeEventListener('scroll', this._rs, true);
+    this.root.remove(); this.root = null; this.target = null;
+  },
+  // ----- tur utama (disusun dari hak akses pengguna) -----
+  utama() {
+    const b = S.boot, mob = window.innerWidth < 1000, peran = (b.roles.find((r) => r.kode === S.role) || {});
+    const mods = (b.modules || []).filter((m) => m.kode !== 'beranda');
+    const nama = (b.user.nama || '').split(' ')[0];
+    const steps = [
+      { icon: 'stars', title: 'Selamat datang' + (nama ? ', ' + nama : '') + '!', html: '<p>Ini <b>' + esc((b.app || {}).nama || 'SIMA Terpadu') + '</b>: satu akun untuk semua urusan madrasah. Tur singkat ini (±1 menit) mengenalkan bagian penting sesuai peran Anda sebagai <b>' + esc(peran.nama || '-') + '</b>.</p><p class="muted">Bisa diulang kapan saja dari menu <b>Profil → Tur Aplikasi</b>.</p>' },
+      mob ? { el: '.bnav [data-act="sb-open"]', title: 'Menu utama', html: '<p>Ketuk <b>Menu</b> untuk membuka ' + mods.length + ' modul yang bisa Anda akses. Menu hanya menampilkan yang sesuai hak akses Anda.</p>' }
+        : { el: '#sb-nav', title: 'Menu utama', html: '<p>Ada <b>' + mods.length + ' modul</b> sesuai hak akses Anda. Klik untuk pindah: halaman terbuka seketika tanpa memuat ulang, dan posisi terakhir tetap tersimpan.</p>' },
+      { el: '#view-app .pg:not([hidden]) [data-kpi]', title: 'Ringkasan hari ini', html: '<p>Kartu angka dan grafik di Beranda diperbarui otomatis selama aplikasi terbuka: kehadiran, poin & prestasi, surat, tiket, dan lainnya.</p>' },
+      b.roles.length > 1 ? { el: '.role-pick', title: 'Ganti peran tanpa keluar', html: '<p>Anda punya <b>' + b.roles.length + ' peran</b> (' + esc(b.roles.map((r) => r.nama).join(', ')) + '). Pilih di sini; menu dan hak akses langsung menyesuaikan.</p>' } : null,
+      { el: '.topbar .bell', title: 'Tugas menunggu', html: '<p>Lonceng menunjukkan pekerjaan yang menunggu Anda: persetujuan, disposisi, tiket, rujukan, dan lainnya. Angkanya diperbarui otomatis.</p>' },
+      mob ? { el: '.bnav [data-act="quick"]', title: 'Input Cepat', html: '<p>Pintasan untuk pekerjaan harian: absensi kelas, catat pelanggaran, jurnal mengajar, laporan KBM, tiket layanan, dan lainnya.</p>' } : null,
+      { icon: 'person-badge', title: 'Tugas utama Anda', html: (S.boot.roles.map((r) => PERAN_TIP[r.kode] ? '<div class="tour-role"><b>' + esc(r.nama) + '</b><span>' + esc(PERAN_TIP[r.kode]) + '</span></div>' : '').join('') || '<p>Gunakan menu di kiri untuk mulai bekerja.</p>') +
+        '<div class="tour-mods">' + mods.slice(0, 8).map((m) => '<button class="tour-mod" data-tour="menu" data-p="' + esc(m.kode) + '"><i class="bi bi-' + esc(m.ikon) + '"></i><span><b>' + esc(m.label) + '</b><small>' + esc(m.sub || '') + '</small></span></button>').join('') + '</div>' },
+      { icon: 'table', title: 'Semua tabel bisa dicari & diunduh', html: '<ul class="tour-list"><li><i class="bi bi-search"></i>Ketik di kotak cari: hasil muncul saat mengetik.</li><li><i class="bi bi-funnel"></i>Saring per status, kelas, atau tanggal.</li><li><i class="bi bi-file-earmark-spreadsheet"></i>Unduh <b>Excel</b> atau <b>PDF</b> dari setiap menu.</li><li><i class="bi bi-lightning-charge"></i>Simpan terasa instan; bila sinyal putus, data tetap tampil dan terkirim saat online.</li></ul>' },
+      { el: '.avatar-btn', title: 'Profil & keamanan', html: '<p>Ganti kata sandi, mode gelap, lihat portal, ulangi tur ini, atau <b>keluar di semua perangkat</b> bila HP Anda hilang.</p>' },
+      { el: '#btn-install', title: 'Pasang di HP', html: '<p>Pasang SIMA di layar utama HP: terbuka layar penuh seperti aplikasi biasa, tanpa Play Store.</p>' },
+      { icon: 'rocket-takeoff', title: 'Siap digunakan!', html: '<p>Saat membuka sebuah modul untuk pertama kali, akan muncul petunjuk singkat. Selamat bekerja 🎉</p>' }
+    ].filter(Boolean);
+    if (mob) closeSb();
+    this.start(steps, 'utama');
+  },
+  // ----- petunjuk singkat saat modul pertama kali dibuka -----
+  modul(mod, el) {
+    if (!mod || mod.kode === 'beranda' || this.root || !this.seen('utama') || this.seen('m:' + mod.kode)) return;
+    setTimeout(() => {
+      if (S.cur !== mod.kode || this.root || !$('#modal').hidden) return;
+      const tabs = $$('.tabs .tab', el).length;
+      const steps = [];
+      if (tabs > 1) steps.push({ el: () => $('.tabs', el), title: mod.label, html: '<p>' + esc(mod.sub || '') + '. Modul ini punya <b>' + tabs + ' menu</b>; pilih di sini. Isinya tetap tersimpan saat Anda berpindah.</p>' });
+      else steps.push({ el: () => $('[data-body]', el) || el, title: mod.label, html: '<p>' + esc(mod.sub || '') + '.</p>' });
+      steps[0].html += '<p class="muted">Tombol <b>+ Tambah</b>, kotak cari, saringan, dan unduh <b>Excel/PDF</b> ada di atas setiap tabel.</p>';
+      this.start(steps, 'm:' + mod.kode, true);
+    }, 900);
+  },
+  auto() {
+    if (this.seen('utama')) return;
+    let n = 0;
+    const tunggu = () => { if (!S.boot || $('#view-app').hidden) return; if (!$('#modal').hidden || S.cur !== 'beranda') { if (++n < 400) setTimeout(tunggu, 800); return; } this.utama(); };
+    setTimeout(tunggu, 1200);
+  }
+};
 
 // Polling adaptif ringan: segarkan ringkasan & lonceng tugas hanya saat tab terlihat
 let _lastAct = Date.now();
