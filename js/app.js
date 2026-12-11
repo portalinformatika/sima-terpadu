@@ -360,7 +360,7 @@ function cellHtml(t, f, row) {
   if (f.t === 'date') return v ? '<span class="mono">' + esc(fmtTgl(v)) + '</span>' : '<span class="muted">—</span>';
   if (/Pada$|^Waktu$|^Tanggal$/.test(f.n) && /T\d/.test(v || '')) return '<span class="mono">' + esc(fmtWaktu(v)) + '</span>';
   if (f.t === 'num' || f.t === 'time') return '<span class="mono">' + esc(v) + '</span>';
-  if (f.t === 'file') return v ? '<button class="btn btn-soft btn-xs" data-prev="' + esc(v) + '"><i class="bi bi-eye"></i> Lihat</button>' : '<span class="muted">—</span>';
+  if (f.t === 'file') return v ? (MEDIA_FIELDS[f.n] ? '<button class="cell-thumb" data-prev="' + esc(v) + '" title="Lihat foto"><img src="' + esc(fileUrl(v, 120)) + '" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement(\'i\'),{className:\'bi bi-image\'}))"></button>' : '<button class="btn btn-soft btn-xs" data-prev="' + esc(v) + '"><i class="bi bi-eye"></i> Lihat</button>') : '<span class="muted">—</span>';
   if (f.t === 'url') return v ? '<a href="' + esc(v) + '" target="_blank" rel="noopener">Buka</a>' : '';
   if (f.t === 'area') return esc(String(v || '').slice(0, 90)) + (String(v || '').length > 90 ? '…' : '');
   return esc(v);
@@ -662,7 +662,9 @@ function openForm(t, row, opt = {}) {
     const n = fi.dataset.file, st = $('[data-st="' + n + '"]', form);
     const kind = MEDIA_FIELDS[n] ? 'media' : (t === 'Terbitan' ? 'terbitan' : (t === 'KonselingBK' ? 'bk' : 'dokumen'));
     st.textContent = 'Mengunggah…'; submitBtn.disabled = true;
-    try { const r = await uploadFile(fi.files[0], kind); $('input[name="' + n + '"]', form).value = r.id; st.innerHTML = '<span class="pill ok"><i class="bi bi-check2"></i> Terunggah</span>'; }
+    try { const r = await uploadFile(fi.files[0], kind); $('input[name="' + n + '"]', form).value = r.id; st.innerHTML = '<span class="pill ok"><i class="bi bi-check2"></i> Terunggah</span>';
+      if (/^image\//.test(fi.files[0].type)) { const box = fi.closest('.filebox'); let im = $('img.thumb', box); if (!im) { im = document.createElement('img'); im.className = 'thumb'; im.alt = ''; box.insertBefore(im, box.children[1]); }
+        im.style.display = ''; im.src = URL.createObjectURL(fi.files[0]); } }
     catch (err) { st.innerHTML = '<span class="pill bad">' + esc(err.message) + '</span>'; }
     finally { submitBtn.disabled = false; }
   });
@@ -740,14 +742,15 @@ function renderPortal(d, opt = {}) {
       const sl = (d.slider || [])[0] || {};
       const foto = sl.Foto || st.HERO_FOTO;
       const pts = String(st.HERO_POIN || '').split('|').filter(Boolean);
-      return '<section class="hero" id="pt-hero">' + (foto ? '<div class="hero-bg" style="background-image:url(\'' + esc(fileUrl(foto, 1800)) + '\')"></div>' : '') +
+      const kartu = String(st.HERO_KARTU || 'Ya').trim().toLowerCase() !== 'tidak';
+      return '<section class="hero' + (kartu ? '' : ' solo') + '" id="pt-hero">' + (foto ? '<div class="hero-bg" style="background-image:url(\'' + esc(fileUrl(foto, 1800)) + '\')"></div>' : '') +
         '<div class="pt-in"><div><span class="hero-label">' + esc(st.HERO_LABEL || 'PORTAL RESMI MADRASAH') + '</span>' +
         '<h2>' + esc(sl.Judul || st.HERO_JUDUL || 'Selamat Datang') + '<span>' + esc(st.HERO_JUDUL_AKSEN || '') + '</span></h2>' +
         '<p>' + esc(sl.Subjudul || st.HERO_SUBJUDUL || '') + '</p>' +
         '<div class="hero-btns">' + (st.PSB_URL ? '<a class="btn btn-y" href="' + esc(sl.Tautan || st.PSB_URL) + '" target="_blank" rel="noopener">' + esc(sl.TeksTombol || 'Daftar PSB Sekarang') + ' <i class="bi bi-arrow-right"></i></a>' : '') +
         (st.PROFIL_URL ? '<a class="btn btn-ghost" href="' + esc(st.PROFIL_URL) + '" target="_blank" rel="noopener"><i class="bi bi-bank"></i> Profil Madrasah</a>' : '<button class="btn btn-ghost" data-scroll="pt-program"><i class="bi bi-bank"></i> Profil Madrasah</button>') + '</div>' +
         (pts.length ? '<div class="hero-pts">' + pts.map((p, i) => '<span><i class="bi ' + ['bi-patch-check', 'bi-book', 'bi-shield-check'][i % 3] + '"></i>' + esc(p) + '</span>').join('') + '</div>' : '') + '</div>' +
-        '<div class="hero-art"><div class="ha"><b>' + d.statistik.siswa + '</b><small>Siswa aktif belajar</small></div><div class="ha"><b>' + d.statistik.prestasi + '</b><small>Prestasi tercatat</small></div><div class="ha" style="grid-column:1/-1"><b><i class="bi bi-phone"></i> Satu Akun</b><small>Absensi, konseling, surat ber-QR, jurnalistik dalam SIMA Terpadu</small></div></div></div></section>';
+        (kartu ? '<div class="hero-art"><div class="ha"><b>' + d.statistik.siswa + '</b><small>Siswa aktif belajar</small></div><div class="ha"><b>' + d.statistik.prestasi + '</b><small>Prestasi tercatat</small></div><div class="ha" style="grid-column:1/-1"><b><i class="bi bi-phone"></i> Satu Akun</b><small>Absensi, konseling, surat ber-QR, jurnalistik dalam SIMA Terpadu</small></div></div>' : '') + '</div></section>';
     },
     statistik: () => '<div class="pt-in"><div class="stats">' + [['people', d.statistik.siswa, 'Siswa Aktif'], ['person-badge', d.statistik.ptk, 'Guru & PTK'], ['trophy', d.statistik.prestasi, 'Prestasi Terdata'], ['mortarboard', d.statistik.alumni, 'Alumni Tersebar']]
       .map((x) => '<div class="card stat"><div class="si"><i class="bi bi-' + x[0] + '"></i></div><div><b>' + Number(x[1]).toLocaleString('id-ID') + '</b><small>' + x[2] + '</small></div></div>').join('') + '</div></div>',
@@ -763,7 +766,9 @@ function renderPortal(d, opt = {}) {
       (d.terbitan || []).map((x) => '<article class="card pcard"><div class="pimg alt2">' + (x.sampul ? '<img src="' + esc(fileUrl(x.sampul, 700)) + '" alt="" loading="lazy">' : '<i class="bi bi-journal-richtext"></i>') + '</div><div class="pbody"><span class="pill warn">' + esc(x.jenis) + ' ' + esc(x.edisi || '') + '</span><h4>' + esc(x.judul) + '</h4>' + (x.pdf ? '<button class="more" data-pdf="' + esc(x.pdf) + '">Baca PDF →</button>' : '') + '</div></article>').join('') +
       (d.karya || []).map((k) => '<article class="card pcard"><div class="pbody"><span class="pill ok">' + esc(k.jenis) + '</span><h4>' + esc(k.judul) + '</h4><p>' + esc(String(k.isi || '').slice(0, 120)) + '…</p><small class="muted">oleh ' + esc(k.penulis) + '</small><button class="more" data-karya="' + esc(k.id) + '">Baca karya →</button></div></article>').join('') + '</div></section>' : '',
     testimoni: () => (d.testimoni || []).length ? '<section class="sec pt-in" id="pt-testimoni"><div class="sec-k">Testimoni</div><h2>Kata Mereka</h2><div class="cards4">' +
-      d.testimoni.map((x) => '<div class="card testi"><p>“' + esc(x.Kutipan) + '”</p><div style="display:flex;gap:.6rem;align-items:center"><span class="avatar">' + esc(initials(x.Nama)) + '</span><div><b>' + esc(x.Nama) + '</b><div class="muted" style="font-size:.78rem">' + esc(x.Status) + '</div></div></div></div>').join('') + '</div></section>' : '',
+      d.testimoni.map((x) => { const teks = x.Kutipan || x.Kesan || x.Pesan || ''; const lebih = !!(x.Kesan || x.Pesan) || teks.length > 140;
+        return '<div class="card testi"><div class="testi-h">' + testiFoto(x, 'avatar') + '<div><b>' + esc(x.Nama) + '</b><div class="muted" style="font-size:.78rem">' + esc(x.Status) + '</div></div></div><p class="testi-q">“' + esc(teks) + '”</p>' +
+          (lebih ? '<button class="more" data-testi="' + esc(x.ID) + '">Baca selengkapnya <i class="bi bi-arrow-right"></i></button>' : '') + '</div>'; }).join('') + '</div></section>' : '',
     mitra: () => (d.mitra || []).length ? '<section class="sec pt-in" id="pt-mitra"><div class="sec-k">Mitra & Kerja Sama</div><h2>Dipercaya Lembaga Mitra</h2><div class="mitra">' +
       d.mitra.map((x) => '<div class="card">' + (x.logo ? '<img src="' + esc(fileUrl(x.logo, 120)) + '" alt="" style="height:28px">' : '<i class="bi bi-building-check" style="color:var(--g7)"></i>') + esc(x.nama) + '</div>').join('') + '</div></section>' : '',
     psb: () => st.PSB_URL ? '<div class="pt-in"><div class="cta"><div><h3>' + esc(st.JUDUL_PSB || 'Bergabung Bersama Kami') + '</h3><p>Penerimaan Santri Baru dibuka. Daftar sekarang secara online.</p></div><a class="btn btn-y" href="' + esc(st.PSB_URL) + '" target="_blank" rel="noopener">Mulai Pendaftaran PSB <i class="bi bi-arrow-right"></i></a></div></div>' : ''
@@ -784,12 +789,20 @@ function renderPortal(d, opt = {}) {
     '<div class="copy">© ' + new Date().getFullYear() + ' ' + esc(nama) + ' · Ditenagai SIMA Terpadu</div></div></footer></div>';
   document.title = nama + ' — SIMA Terpadu';
 }
+function testiFoto(x, cls) {
+  const ini = '<span class="' + cls + '">' + esc(initials(x.Nama)) + '</span>';
+  return x.Foto ? '<span class="' + cls + ' has-img"><img src="' + esc(fileUrl(x.Foto, 300)) + '" alt="' + esc(x.Nama) + '" loading="lazy" onerror="this.parentNode.classList.remove(\'has-img\');this.parentNode.textContent=\'' + esc(initials(x.Nama)) + '\'"></span>' : ini;
+}
 function portalClick(e) {
   const sc = e.target.closest('[data-scroll]');
   if (sc) { const el = document.getElementById(sc.dataset.scroll); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   const d = S.portal || {};
   const kb = e.target.closest('[data-karya]');
   if (kb) { const k = (d.karya || []).find((x) => x.id === kb.dataset.karya); if (k) Modal.open({ title: k.judul, body: '<p class="muted">' + esc(k.jenis) + ' · oleh ' + esc(k.penulis) + '</p><div class="naskah-isi">' + esc(k.isi) + '</div>' }); return; }
+  const tb = e.target.closest('[data-testi]');
+  if (tb) { const x = (d.testimoni || []).find((t) => t.ID === tb.dataset.testi); if (x) Modal.open({ title: 'Testimoni', body: '<div class="testi-m">' + testiFoto(x, 'testi-foto') + '<div><b>' + esc(x.Nama) + '</b><div class="muted">' + esc(x.Status) + '</div></div></div>' +
+    (x.Kutipan ? '<blockquote class="testi-kut">“' + esc(x.Kutipan) + '”</blockquote>' : '') +
+    [['Kesan', x.Kesan, 'bi-chat-heart'], ['Pesan', x.Pesan, 'bi-send']].filter((k) => k[1]).map((k) => '<div class="testi-sec"><div class="sec-k"><i class="bi ' + k[2] + '"></i> ' + k[0] + '</div><p>' + esc(k[1]) + '</p></div>').join('') }); return; }
   const bb = e.target.closest('[data-berita]');
   if (bb) { const b = (d.berita || []).find((x) => x.id === bb.dataset.berita); if (b) Modal.open({ title: b.judul, body: (b.foto ? '<img class="preview-img" src="' + esc(fileUrl(b.foto, 1400)) + '" alt="">' : '') + '<p class="muted mono">' + esc(fmtTgl(b.tanggal)) + '</p><p>' + esc(b.isi) + '</p>' + ((b.ig || b.reels) && (igEmbed(b.ig) || igEmbed(b.reels)) ? '<div class="ig-grid" style="margin:.8rem 0">' + [b.ig, b.reels].filter((u) => igEmbed(u)).map((u) => '<div class="ig-item"><iframe src="' + esc(igEmbed(u)) + '" loading="lazy" allow="encrypted-media" title="Instagram"></iframe></div>').join('') + '</div>' : '') +
       '<div style="display:flex;gap:.5rem;flex-wrap:wrap">' + (b.album ? '<a class="btn btn-soft" href="' + esc(b.album) + '" target="_blank" rel="noopener"><i class="bi bi-images"></i> Lihat album lengkap</a>' : '') + [[b.ig, 'Foto di Instagram'], [b.reels, 'Reels di Instagram']].filter((x) => x[0]).map((x) => '<a class="btn btn-ghost" href="' + esc(x[0]) + '" target="_blank" rel="noopener"><i class="bi bi-instagram"></i> ' + x[1] + '</a>').join('') + '</div>', wide: !!(b.ig && b.reels) }); return; }
