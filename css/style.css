@@ -379,3 +379,29 @@ table.mx { border-collapse: separate; border-spacing: 0; font-size: .76rem; }
 @keyframes tourPulse { 50% { box-shadow: 0 0 0 3px var(--y5), 0 0 0 12px rgba(245, 197, 49, .08); } }
 @media (max-width: 520px) { .tour-mods { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .tour-hole, .tour-card { transition: none; } .tour.soft .tour-hole { animation: none; } }
+
+/* ---------- Pratinjau Instagram ---------- */
+.ig-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+.ig-item { display: grid; gap: .5rem; justify-items: center; }
+.ig-item iframe { width: 100%; max-width: 400px; height: 560px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.ig-btn { display: inline-flex; align-items: center; gap: .35rem; font-size: .78rem; font-weight: 700; color: #C13584; }
+
+/* ---------- Beranda: ringkasan data & agenda ---------- */
+.rk-angka { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin: .4rem 0 .9rem; }
+.rk-angka > div { background: var(--g0); border-radius: 14px; padding: .7rem .8rem; display: grid; }
+.rk-angka b { font-size: 1.6rem; font-weight: 800; color: var(--g7); line-height: 1.1; }
+.rk-angka span { font-size: .8rem; font-weight: 700; } .rk-angka small { font-size: .72rem; color: var(--muted); }
+.rk-kelas { display: grid; gap: .3rem; max-height: 220px; overflow: auto; }
+.rk-row { display: grid; grid-template-columns: 70px 1fr 34px; align-items: center; gap: .5rem; font-size: .8rem; }
+.rk-row i { height: 8px; border-radius: 99px; background: var(--g0); overflow: hidden; } .rk-row em { display: block; height: 100%; background: var(--g6); border-radius: 99px; }
+.rk-row b { text-align: right; font-variant-numeric: tabular-nums; }
+.ag-list { display: grid; gap: .5rem; margin: .3rem 0 .8rem; }
+.ag-item { display: grid; grid-template-columns: 46px 1fr; gap: .6rem; align-items: center; }
+.ag-item small { display: block; color: var(--muted); font-size: .75rem; }
+.ag-tgl { background: var(--g9); color: #fff; border-radius: 12px; text-align: center; padding: .25rem 0; line-height: 1.1; }
+.ag-tgl b { display: block; font-size: 1.1rem; } .ag-tgl span { font-size: .65rem; color: var(--y5); font-weight: 700; text-transform: uppercase; }
+.pg-list { display: grid; gap: .35rem; border-top: 1px solid var(--line); padding-top: .6rem; }
+.pg-item summary { cursor: pointer; display: flex; gap: .4rem; align-items: center; font-size: .85rem; list-style: none; }
+.pg-item summary small { margin-left: auto; color: var(--muted); font-size: .72rem; } .pg-item summary i { color: var(--y6, #D9A800); }
+.pg-item p { margin: .35rem 0 .2rem 1.4rem; font-size: .82rem; color: var(--muted); white-space: pre-line; }
+@media (max-width: 520px) { .rk-angka b { font-size: 1.3rem; } }

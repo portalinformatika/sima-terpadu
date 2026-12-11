@@ -425,6 +425,75 @@ async function exportData(kind, title, cols, rows) {
   } catch (e) { toast('Gagal mengunduh: ' + e.message, 'bad'); }
 }
 
+// Instagram: tautan postingan / reels → alamat embed resmi (tampil bila akun publik)
+function igEmbed(url) {
+  const m = String(url || '').match(/instagram\.com\/(?:[\w.]+\/)?(p|reel|reels|tv)\/([\w-]+)/i);
+  return m ? 'https://www.instagram.com/' + (m[1].toLowerCase() === 'p' ? 'p' : 'reel') + '/' + m[2] + '/embed/' : '';
+}
+function openIG(judul, links) {
+  const ok = links.filter((u) => igEmbed(u));
+  if (!ok.length) return toast('Tautan Instagram tidak dikenali', 'warn');
+  Modal.open({ title: judul || 'Pratinjau Instagram', wide: ok.length > 1,
+    body: '<div class="ig-grid">' + ok.map((u) => '<div class="ig-item"><iframe src="' + esc(igEmbed(u)) + '" loading="lazy" allowtransparency="true" allow="encrypted-media" title="Pratinjau Instagram"></iframe><a class="btn btn-ghost btn-sm" href="' + esc(u) + '" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Buka di Instagram</a></div>').join('') + '</div><p class="muted" style="margin-top:.6rem">Pratinjau tampil bila akun Instagram madrasah publik.</p>' });
+}
+const STATUS_KET = ['Izin', 'Sakit', 'Dinas Luar', 'Lainnya'];
+const FORM_COND = {
+  AbsensiPegawai: [
+    { fields: ['Keterangan'], req: (v) => STATUS_KET.indexOf(v('Status')) > -1 },
+    { fields: ['Bukti'], show: (v) => STATUS_KET.indexOf(v('Status')) > -1 || v('PulangAwal') === 'Ya' },
+    { fields: ['AlasanPulangAwal'], show: (v) => v('PulangAwal') === 'Ya', req: (v) => v('PulangAwal') === 'Ya' }
+  ],
+  Alumni: [{ fields: ['JalurMasuk', 'TahunMasukKuliah', 'NamaKampus', 'Prodi'], show: (v) => v('Kelanjutan') === 'Kuliah' }]
+};
+// Impor Excel: unduh templat → isi → unggah → periksa (dry-run) → impor
+const IMPOR_EXCEL = { Alumni: 1 };
+function openImpor(t, title) {
+  const m = S.boot.meta[t], cols = m.f.filter((f) => !f.sys && f.t !== 'ro' && f.t !== 'hide' && f.t !== 'file' && f.n !== m.key);
+  const b = document.createElement('div');
+  b.innerHTML = '<p class="muted">1) Unduh templat · 2) isi di Excel (satu baris satu data, judul kolom jangan diubah) · 3) unggah di sini. Data yang sudah ada (NISN sama, atau nama + tahun lulus sama) akan <b>diperbarui</b>, sisanya ditambahkan.</p>' +
+    '<div style="display:flex;gap:.5rem;flex-wrap:wrap;margin:.6rem 0 1rem"><button class="btn btn-soft btn-sm" data-tpl><i class="bi bi-file-earmark-arrow-down"></i> Unduh Templat Excel</button></div>' +
+    '<label class="fld"><span>Berkas Excel (.xlsx / .xls / .csv)</span><input type="file" class="inp" accept=".xlsx,.xls,.csv" data-file></label><div data-hasil style="margin-top:.8rem"></div>';
+  let rows = null;
+  const foot = document.createElement('div');
+  foot.innerHTML = '<button class="btn btn-ghost" data-batal>Batal</button><button class="btn btn-y" data-go disabled><i class="bi bi-upload"></i> Impor Sekarang</button>';
+  Modal.open({ title: 'Impor Excel · ' + title, body: b, foot });
+  const hasil = $('[data-hasil]', b), go = $('[data-go]', foot);
+  const tampil = (r, final) => {
+    hasil.innerHTML = '<div class="banner ' + (r.jumlahGalat ? 'warn' : 'ok') + '"><div><b>' + (final ? 'Selesai: ' : 'Hasil pemeriksaan: ') + r.tambah + ' data baru, ' + r.ubah + ' diperbarui' + (r.jumlahGalat ? ', ' + r.jumlahGalat + ' baris dilewati' : '') + '.</b>' +
+      (r.galat.length ? '<ul style="margin:.4rem 0 0;padding-left:1.1rem">' + r.galat.slice(0, 8).map((g) => '<li>Baris ' + g.baris + ': ' + esc(g.pesan) + '</li>').join('') + '</ul>' : '') + '</div></div>';
+  };
+  $('[data-tpl]', b).onclick = async () => {
+    try {
+      await loadScript(LIB.xlsx);
+      const contoh = { Nama: 'Contoh Nama Alumni', NISN: '0012345678', TahunLulus: '2025', Kelanjutan: 'Kuliah', JalurMasuk: 'SNBP', TahunMasukKuliah: '2025', NamaKampus: 'UIN Sunan Kudus', Prodi: 'Pendidikan Agama Islam' };
+      const ws = XLSX.utils.aoa_to_sheet([cols.map((f) => label(f.n)), cols.map((f) => contoh[f.n] || '')]);
+      ws['!cols'] = cols.map((f) => ({ wch: Math.max(14, label(f.n).length + 2) }));
+      const ket = XLSX.utils.aoa_to_sheet([['Kolom', 'Pilihan yang diterima']].concat(cols.filter((f) => f.o).map((f) => [label(f.n), f.o.join(', ')])));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Data'); XLSX.utils.book_append_sheet(wb, ket, 'Petunjuk');
+      XLSX.writeFile(wb, 'Templat_Impor_' + t + '.xlsx');
+    } catch (e) { toast(e.message, 'bad'); }
+  };
+  $('[data-file]', b).onchange = async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    go.disabled = true; hasil.innerHTML = '<div class="skel" style="height:3rem"></div>';
+    try {
+      await loadScript(LIB.xlsx);
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', raw: false });
+      rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: false });
+      if (!rows.length) throw new Error('Lembar pertama kosong.');
+      const r = await API.call('impor', { table: t, rows, dryRun: true });
+      tampil(r, false); go.disabled = !(r.tambah || r.ubah);
+    } catch (err) { hasil.innerHTML = '<div class="banner bad">' + esc(err.message) + '</div>'; }
+  };
+  foot.onclick = async (e) => {
+    if (e.target.closest('[data-batal]')) return Modal.close();
+    if (!e.target.closest('[data-go]') || !rows) return;
+    go.disabled = true; go.innerHTML = '<span class="spin"></span> Mengimpor…';
+    try { const r = await API.call('impor', { table: t, rows }, { write: true }); tampil(r, true); go.innerHTML = '<i class="bi bi-check2"></i> Selesai'; Data.stale(t); revalidateVisible(); toast('Impor selesai: ' + r.tambah + ' baru, ' + r.ubah + ' diperbarui'); }
+    catch (err) { go.disabled = false; go.innerHTML = '<i class="bi bi-upload"></i> Impor Sekarang'; toast(err.message, 'bad'); }
+  };
+}
+
 // ---------------------------------------------------------------------
 // 9. KOMPONEN TABEL DATA (cari, filter, halaman, aksi, ekspor, kartu di HP)
 // ---------------------------------------------------------------------
@@ -448,6 +517,7 @@ function TableView(t, host, opt = {}) {
     (BIG[t] ? '<input type="date" class="fsel" data-range="dari" aria-label="Dari tanggal"><input type="date" class="fsel" data-range="sampai" aria-label="Sampai tanggal">' : '') +
     '<button class="btn btn-soft btn-sm" data-x="xlsx"><i class="bi bi-file-earmark-spreadsheet"></i><span class="hide-m"> Unduh Excel</span></button>' +
     '<button class="btn btn-g btn-sm" data-x="pdf"><i class="bi bi-file-earmark-pdf"></i><span class="hide-m"> Unduh PDF</span></button>' +
+    (IMPOR_EXCEL[t] && ['Penuh', 'Kelola'].indexOf(tableLv(t)) > -1 ? '<button class="btn btn-soft btn-sm" data-x="impor"><i class="bi bi-upload"></i><span class="hide-m"> Impor Excel</span></button>' : '') +
     (add ? '<button class="btn btn-y btn-sm" data-x="add"><i class="bi bi-plus-lg"></i> ' + esc(opt.addLabel || 'Tambah') + '</button>' : '') +
     '</div><div class="tbl-wrap"></div><div class="pager"></div></div>';
   const wrap = $('.tbl-wrap', host), pager = $('.pager', host);
@@ -496,6 +566,7 @@ function TableView(t, host, opt = {}) {
     const x = e.target.closest('[data-x]');
     if (x) {
       if (x.dataset.x === 'add') return (opt.onAdd ? opt.onAdd() : openForm(t, null, { prefill: opt.prefill }));
+      if (x.dataset.x === 'impor') return openImpor(t, title);
       const rows = filtered() || [];
       return exportData(x.dataset.x, title, cols.map((f) => ({ label: label(f.n), val: (r) => plainVal(t, f, r) })), rows);
     }
@@ -596,6 +667,19 @@ function openForm(t, row, opt = {}) {
     finally { submitBtn.disabled = false; }
   });
   form.addEventListener('click', (e) => { const pv = e.target.closest('[data-prev]'); if (pv) { e.preventDefault(); previewFile(pv.dataset.prev); } });
+  // Kolom bersyarat: tampil / wajib hanya bila pilihan tertentu dipilih
+  const cond = FORM_COND[t];
+  const nilai = (n) => { const el = $('[name="' + n + '"]', form); return el ? el.value : ''; };
+  const terapkan = () => {
+    if (!cond) return;
+    cond.forEach((c) => c.fields.forEach((n) => {
+      const el = $('[name="' + n + '"]', form), fld = el && el.closest('.fld'); if (!fld) return;
+      if (c.show) fld.hidden = !c.show(nilai);
+      if (c.req) { const w = c.req(nilai); fld.classList.toggle('wajib', w); const lb = $('label', fld); if (lb && !lb.dataset.base) lb.dataset.base = lb.innerHTML; if (lb) lb.innerHTML = lb.dataset.base + (w ? ' <b class="req">*</b>' : ''); }
+    }));
+  };
+  form.addEventListener('change', terapkan); form.addEventListener('input', (e) => { if (e.target.tagName === 'SELECT') terapkan(); });
+  setTimeout(terapkan, 0);
   const foot = document.createElement('div');
   foot.innerHTML = '<button type="button" class="btn btn-ghost" data-act="md-close">Batal</button><button type="button" class="btn btn-y" data-save><i class="bi bi-check2"></i> ' + (isNew ? 'Simpan' : 'Simpan Perubahan') + '</button>';
   const submitBtn = $('[data-save]', foot);
@@ -605,7 +689,9 @@ function openForm(t, row, opt = {}) {
       const f = fieldMeta(t, el.name), errEl = el.closest('.fld') && $('.err', el.closest('.fld'));
       let msg = '';
       const val = el.value.trim();
-      if (f.req && !val) msg = 'Wajib diisi';
+      const fld = el.closest('.fld');
+      if (fld && fld.hidden) return;
+      if ((f.req || (fld && fld.classList.contains('wajib'))) && !val) msg = 'Wajib diisi';
       else if (f.t === 'email' && val && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(val)) msg = 'Format email tidak valid';
       else if (f.t === 'num' && val && isNaN(+val)) msg = 'Harus angka';
       else if (f.t === 'wa' && val && !/^(\+?62|0)?8\d{7,13}$/.test(val.replace(/[\s-]/g, ''))) msg = 'Nomor WA tidak valid';
@@ -705,7 +791,8 @@ function portalClick(e) {
   const kb = e.target.closest('[data-karya]');
   if (kb) { const k = (d.karya || []).find((x) => x.id === kb.dataset.karya); if (k) Modal.open({ title: k.judul, body: '<p class="muted">' + esc(k.jenis) + ' · oleh ' + esc(k.penulis) + '</p><div class="naskah-isi">' + esc(k.isi) + '</div>' }); return; }
   const bb = e.target.closest('[data-berita]');
-  if (bb) { const b = (d.berita || []).find((x) => x.id === bb.dataset.berita); if (b) Modal.open({ title: b.judul, body: (b.foto ? '<img class="preview-img" src="' + esc(fileUrl(b.foto, 1400)) + '" alt="">' : '') + '<p class="muted mono">' + esc(fmtTgl(b.tanggal)) + '</p><p>' + esc(b.isi) + '</p>' + (b.album ? '<a class="btn btn-soft" href="' + esc(b.album) + '" target="_blank" rel="noopener"><i class="bi bi-images"></i> Lihat album lengkap</a>' : '') }); return; }
+  if (bb) { const b = (d.berita || []).find((x) => x.id === bb.dataset.berita); if (b) Modal.open({ title: b.judul, body: (b.foto ? '<img class="preview-img" src="' + esc(fileUrl(b.foto, 1400)) + '" alt="">' : '') + '<p class="muted mono">' + esc(fmtTgl(b.tanggal)) + '</p><p>' + esc(b.isi) + '</p>' + ((b.ig || b.reels) && (igEmbed(b.ig) || igEmbed(b.reels)) ? '<div class="ig-grid" style="margin:.8rem 0">' + [b.ig, b.reels].filter((u) => igEmbed(u)).map((u) => '<div class="ig-item"><iframe src="' + esc(igEmbed(u)) + '" loading="lazy" allow="encrypted-media" title="Instagram"></iframe></div>').join('') + '</div>' : '') +
+      '<div style="display:flex;gap:.5rem;flex-wrap:wrap">' + (b.album ? '<a class="btn btn-soft" href="' + esc(b.album) + '" target="_blank" rel="noopener"><i class="bi bi-images"></i> Lihat album lengkap</a>' : '') + [[b.ig, 'Foto di Instagram'], [b.reels, 'Reels di Instagram']].filter((x) => x[0]).map((x) => '<a class="btn btn-ghost" href="' + esc(x[0]) + '" target="_blank" rel="noopener"><i class="bi bi-instagram"></i> ' + x[1] + '</a>').join('') + '</div>', wide: !!(b.ig && b.reels) }); return; }
   const pd = e.target.closest('[data-pdf]'); if (pd) previewFile(pd.dataset.pdf, 'Terbitan');
 }
 
@@ -843,7 +930,7 @@ function go(page, opt = {}) {
   window.scrollTo(0, 0);
 }
 function goMenu(menu) { const mod = (S.boot.modules || []).find((m) => m.menus.indexOf(menu) > -1); if (mod) go(mod.kode, { menu }); }
-function fmtHari() { const d = new Date(); return ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][d.getDay()] + ', ' + fmtTgl(today()); }
+function fmtHari() { const d = new Date(); return ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][d.getDay()] + ', ' + fmtTgl(today()); }
 function closeSb() { $('#sb').classList.remove('open'); }
 
 // ----- Halaman modul: KPI + tab menu + tabel -----
@@ -933,7 +1020,7 @@ const KPI = {
     { l: 'KBM Kosong Hari Ini', i: 'door-open', t: ['LaporanKBM'], f: (r) => { const n = cnt(r, (x) => x.Tanggal === today() && x.Status === 'Kosong'); return { v: n, red: n > 0, n: cnt(r, (x) => x.Tanggal === today()) + ' laporan KBM hari ini' }; } },
     { l: 'Siswa Terlambat', i: 'alarm', t: ['SiswaTerlambat'], f: (r) => ({ v: cnt(r, (x) => x.Tanggal === today()), n: 'Tercatat hari ini' }) },
     { l: 'Izin Keluar KBM', i: 'box-arrow-right', t: ['IzinKeluarKBM'], f: (r) => ({ v: cnt(r, (x) => x.Tanggal === today()), n: cnt(r, (x) => x.Tanggal === today() && !x.JamKembali) + ' belum kembali' }) },
-    { l: 'Petugas Piket Hari Ini', i: 'person-check', t: ['JadwalPiket'], f: (r) => { const h = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][new Date().getDay()]; const p = r.filter((x) => x.Hari === h).map((x) => Ref.name('ptk', x.GuruID)); return { v: p.length, p: h, pc: 'info', n: p.join(', ') || 'Belum dijadwalkan' }; } }
+    { l: 'Petugas Piket Hari Ini', i: 'person-check', t: ['JadwalPiket'], f: (r) => { const h = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][new Date().getDay()]; const p = r.filter((x) => x.Hari === h).map((x) => Ref.name('ptk', x.GuruID)); return { v: p.length, p: h, pc: 'info', n: p.join(', ') || 'Belum dijadwalkan' }; } }
   ],
   humas: [
     { l: 'Agenda & Pengumuman', i: 'megaphone', t: ['Agenda', 'Pengumuman'], f: (a, p) => ({ v: cnt(a, (x) => (x.Tanggal || '') >= today() || x.Status === 'Tayang') + cnt(p, (x) => !x.TayangSelesai || x.TayangSelesai >= today()), p: 'Aktif Tayang', n: 'Target Semua, Guru & Siswa' }) },
@@ -978,10 +1065,12 @@ const KPI = {
 // ---------------------------------------------------------------------
 function renderBeranda(mod, el) {
   el.innerHTML = '<div data-checkin></div><div class="kpis" data-kpi>' + '<div class="card kpi"><div class="skel"></div><div class="skel" style="height:26px;width:50%"></div></div>'.repeat(4) + '</div><div data-insight></div>' +
+    '<div class="grid2" style="margin-bottom:1rem"><div class="card card-pad" data-ringkas><h3>Data Siswa & Guru</h3><div class="skel" style="height:5rem"></div></div><div class="card card-pad" data-info><h3>Agenda & Pengumuman</h3><div class="skel" style="height:5rem"></div></div></div>' +
     '<div class="grid2"><div class="card card-pad"><div class="bar"><div class="grow"><h3>Kehadiran Siswa per Bulan</h3><p class="sub">Persentase hadir 6 bulan terakhir</p></div></div><div class="chart-box"><canvas id="c-siswa" aria-label="Grafik kehadiran siswa"></canvas></div></div>' +
     '<div class="card card-pad"><h3>Kehadiran Pegawai & Keterlambatan</h3><p class="sub">Garis % hadir dan batang jumlah terlambat</p><div class="chart-box"><canvas id="c-pegawai"></canvas></div></div>' +
-    '<div class="card card-pad"><h3>Poin Pelanggaran Siswa</h3><p class="sub">Total poin per bulan</p><div class="chart-box"><canvas id="c-poin"></canvas></div></div>' +
-    '<div class="card card-pad"><h3>Prestasi Akademik & Non-Akademik</h3><p class="sub">Perbandingan capaian tingkat Kab/Prov/Nasional</p><div class="chart-box"><canvas id="c-prestasi"></canvas></div></div></div>' +
+    // grafik poin & prestasi hanya untuk peran yang punya akses ke menunya
+    (menuLv('poin') !== 'Tidak' ? '<div class="card card-pad"><h3>Poin Pelanggaran Siswa</h3><p class="sub">Total poin per bulan</p><div class="chart-box"><canvas id="c-poin"></canvas></div></div>' : '') +
+    (menuLv('prestasi') !== 'Tidak' ? '<div class="card card-pad"><h3>Prestasi Akademik & Non-Akademik</h3><p class="sub">Perbandingan capaian tingkat Kab/Prov/Nasional</p><div class="chart-box"><canvas id="c-prestasi"></canvas></div></div>' : '') + '</div>' +
     '<div class="card tcard" style="margin-top:1rem"><div class="bar"><div class="grow"><h3>Antrean Persetujuan & Tugas Terbuka</h3><p class="sub" style="margin:0">Disposisi surat, pengadaan sarpras, dan laporan harian yang menunggu tindak lanjut.</p></div>' +
     '<label class="search" style="flex:0 1 240px"><i class="bi bi-search"></i><input type="search" data-tq placeholder="Cari nomor atau modul…"></label><button class="btn btn-soft btn-sm" data-tx="xlsx"><i class="bi bi-file-earmark-spreadsheet"></i> Excel</button><button class="btn btn-g btn-sm" data-tx="pdf"><i class="bi bi-file-earmark-pdf"></i> PDF</button></div><div data-tugas class="tbl-wrap"></div></div>';
   renderCheckin($('[data-checkin]', el));
@@ -1011,7 +1100,23 @@ function drawDash(el, d) {
   ].map((x, i) => '<div class="card kpi"><div class="kpi-top">' + x[0] + '<i class="bi bi-' + x[1] + '"></i></div><div class="kpi-row"><span class="kpi-val ' + (i === 3 && x[2] > 0 ? 'red' : '') + '">' + esc(x[2]) + '</span><span class="pill ' + x[4] + '">' + esc(x[3]) + '</span></div><div class="kpi-note">' + esc(x[5]) + '</div></div>').join('');
   $('[data-insight]', el).innerHTML = '<div class="insight"><i class="bi bi-stars"></i><div><b>Analisis Otomatis</b><div>' + esc(d.insight) + '</div></div></div>';
   renderTugas(el);
+  drawRingkas(el, d);
   drawCharts(d.grafik);
+}
+function drawRingkas(el, d) {
+  const r = d.ringkas, rk = $('[data-ringkas]', el), inf = $('[data-info]', el);
+  if (rk && r) {
+    const mx = Math.max(1, ...r.perKelas.map((k) => k.n));
+    rk.innerHTML = '<div class="bar"><div class="grow"><h3>Data Siswa & Guru</h3><p class="sub">Siswa dan PTK berstatus aktif</p></div>' + (menuLv('master') !== 'Tidak' ? '<button class="btn btn-ghost btn-sm" data-goto="master">Data Master <i class="bi bi-arrow-right"></i></button>' : '') + '</div>' +
+      '<div class="rk-angka"><div><b>' + r.siswa + '</b><span>Siswa aktif</span><small>L ' + r.siswaL + ' · P ' + r.siswaP + '</small></div><div><b>' + r.ptk + '</b><span>Guru & PTK</span><small>L ' + r.ptkL + ' · P ' + r.ptkP + '</small></div><div><b>' + r.kelas + '</b><span>Rombel</span><small>' + r.perKelas.filter((k) => k.kelas !== 'Tanpa kelas').length + ' terisi</small></div></div>' +
+      (r.perKelas.length ? '<div class="rk-kelas">' + r.perKelas.map((k) => '<div class="rk-row"><span>' + esc(k.kelas) + '</span><i><em style="width:' + Math.round(100 * k.n / mx) + '%"></em></i><b>' + k.n + '</b></div>').join('') + '</div>' : '');
+  }
+  if (inf) {
+    const ag = d.agenda || [], pg = d.pengumuman || [];
+    inf.innerHTML = '<div class="bar"><div class="grow"><h3>Agenda & Pengumuman</h3><p class="sub">Dari Humas · agenda terdekat dan pengumuman yang sedang tayang</p></div>' + (menuLv('agenda') !== 'Tidak' ? '<button class="btn btn-ghost btn-sm" data-goto="agenda">Lihat semua <i class="bi bi-arrow-right"></i></button>' : '') + '</div>' +
+      (ag.length ? '<div class="ag-list">' + ag.map((a) => { const t = a.tanggal || ''; return '<div class="ag-item"><div class="ag-tgl"><b>' + Number(t.slice(8, 10)) + '</b><span>' + (BULAN[+t.slice(5, 7) - 1] || '') + '</span></div><div><b>' + esc(a.judul) + '</b><small>' + esc([a.selesai && a.selesai !== a.tanggal ? 's.d. ' + fmtTgl(a.selesai) : '', a.tempat].filter(Boolean).join(' · ')) + '</small></div></div>'; }).join('') + '</div>' : '<p class="muted">Belum ada agenda terdekat.</p>') +
+      (pg.length ? '<div class="pg-list">' + pg.map((p) => '<details class="pg-item"><summary><i class="bi bi-megaphone"></i> <b>' + esc(p.judul) + '</b><small>' + esc(fmtTgl(p.tanggal)) + '</small></summary><p>' + esc(p.isi) + '</p></details>').join('') + '</div>' : '');
+  }
 }
 function renderTugas(el) {
   const d = S.dash; if (!d) return;
@@ -1048,7 +1153,17 @@ function renderCheckin(host) {
   const b = $('[data-ci]', host);
   if (b) b.onclick = async () => {
     b.disabled = true; b.innerHTML = '<i class="bi bi-arrow-repeat"></i> Mencatat…';
-    try { const r = await API.call('absenPegawai', { mode: b.dataset.ci }, { write: true }); Store.set(k, Object.assign(st || {}, r)); toast(r.sudah ? 'Anda sudah absen datang hari ini' : 'Absensi tercatat: ' + (r.status || '')); Data.stale('AbsensiPegawai'); renderCheckin(host); }
+    const kirim = (alasan) => API.call('absenPegawai', { mode: b.dataset.ci, alasan }, { write: true });
+    try {
+      let r;
+      try { r = await kirim(''); }
+      catch (e1) {
+        if (e1.code !== 'PULANG_AWAL') throw e1;
+        const alasan = await askText('Pulang lebih awal', e1.message + ' Alasan ini tercatat di Absensi Pegawai.', 'Contoh: mengantar anak berobat', 'Kirim');
+        if (!alasan) { renderCheckin(host); return; }
+        r = await kirim(alasan);
+      }
+      Store.set(k, Object.assign(st || {}, r)); toast(r.sudah ? 'Anda sudah absen datang hari ini' : r.pulangAwal ? 'Pulang awal tercatat beserta alasannya' : 'Absensi tercatat: ' + (r.status || '')); Data.stale('AbsensiPegawai'); renderCheckin(host); }
     catch (e) { toast(e.message, 'bad'); b.disabled = false; renderCheckin(host); }
   };
 }
@@ -1311,6 +1426,7 @@ function showRiwayat(row, box) {
 
 // ----- Tombol aksi tambahan per tabel -----
 const ROW_HANDLERS = {
+  ig: (row) => openIG(row.Kegiatan, [row.LinkFotoIG, row.LinkReelsIG]),
   ajukan: async (row, t) => { if (!await confirmBox('Ajukan ke Portal?', 'Konten akan masuk antrean dan tayang setelah disetujui Waka ' + (t === 'DokumentasiKegiatan' ? 'Humas' : 'Kesiswaan') + '.', 'Ajukan')) return; try { await API.call('ajukanPortal', { table: t, id: row.ID }, { write: true }); toast('Diajukan ke antrean portal'); Data.stale(t); Data.fetch(t); Data.stale('AntreanPublikasi'); } catch (e) { toast(e.message, 'bad'); } },
   tayang: (row) => putusPublikasi(row, 'Tayang'),
   tolak: (row) => putusPublikasi(row, 'Ditolak'),
@@ -1336,7 +1452,7 @@ async function putusPublikasi(row, kep) {
 }
 const btnA = (a, icon, txt, cls = 'btn-soft') => '<button class="btn ' + cls + ' btn-xs" data-a="' + a + '"><i class="bi bi-' + icon + '"></i> ' + txt + '</button>';
 const canAjukan = (t, r) => RANK[tableLv(t)] >= 3 && (!r.StatusPublik || r.StatusPublik === 'Ditolak') && (tableLv(t) !== 'Terbatas' || isOwn(r));
-['DokumentasiKegiatan', 'Prestasi', 'Terbitan'].forEach((t) => { ROW_ACTIONS[t] = (r) => canAjukan(t, r) ? btnA('ajukan', 'upload', 'Ajukan Portal', 'btn-y') : ''; });
+['DokumentasiKegiatan', 'Prestasi', 'Terbitan'].forEach((t) => { ROW_ACTIONS[t] = (r) => (t === 'DokumentasiKegiatan' && (igEmbed(r.LinkFotoIG) || igEmbed(r.LinkReelsIG)) ? btnA('ig', 'instagram', 'Pratinjau IG', 'btn-ghost') : '') + (canAjukan(t, r) ? btnA('ajukan', 'upload', 'Ajukan Portal', 'btn-y') : ''); });
 ROW_ACTIONS.Naskah = (r) => btnA('baca', 'book', 'Baca', 'btn-ghost') + (r.Status === 'Diterima' && canAjukan('Naskah', r) ? btnA('ajukan', 'upload', 'Ajukan Portal', 'btn-y') : '');
 ROW_ACTIONS.AntreanPublikasi = (r) => {
   if (r.Status !== 'Diajukan') return '';
@@ -1494,6 +1610,8 @@ const Tour = {
     this._kb = (e) => { if (!this.root) return; if (e.key === 'Escape') { e.stopPropagation(); this.end(); } else if (!this.soft && e.key === 'ArrowRight') this.go(1); else if (!this.soft && e.key === 'ArrowLeft') this.go(-1); };
     this._rs = () => this.place();
     document.addEventListener('keydown', this._kb, true); window.addEventListener('resize', this._rs); window.addEventListener('scroll', this._rs, true);
+    this._out = (e) => { if (this.soft && this.root && !e.target.closest('.tour-card')) this.end(); };
+    if (soft) document.addEventListener('pointerdown', this._out, true);
     this.show();
   },
   go(d) { const n = this.i + d; if (n < 0) return; if (n >= this.steps.length) return this.end(); this.i = n; this.show(); },
@@ -1529,7 +1647,7 @@ const Tour = {
   end(silent) {
     if (!this.root) return;
     if (!silent && this.name) this.mark(this.name);
-    document.removeEventListener('keydown', this._kb, true); window.removeEventListener('resize', this._rs); window.removeEventListener('scroll', this._rs, true);
+    document.removeEventListener('keydown', this._kb, true); window.removeEventListener('resize', this._rs); window.removeEventListener('scroll', this._rs, true); document.removeEventListener('pointerdown', this._out, true);
     this.root.remove(); this.root = null; this.target = null;
   },
   // ----- tur utama (disusun dari hak akses pengguna) -----
