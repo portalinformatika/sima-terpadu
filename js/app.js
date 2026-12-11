@@ -1576,6 +1576,20 @@ const Tour = {
   }
 };
 
+// Cek ulang peran saat tab kembali dibuka (>10 menit tersembunyi) agar perubahan penugasan oleh Admin langsung berlaku
+let _hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { _hiddenAt = Date.now(); return; }
+  if (!_hiddenAt || Date.now() - _hiddenAt < 600000 || !S.token || !S.boot) return;
+  _hiddenAt = 0;
+  API.call('bootstrap', {}, { silent: true }).then((d) => {
+    const a = S.boot.role + '|' + S.boot.roles.map((r) => r.kode).join(','), b = d.role + '|' + d.roles.map((r) => r.kode).join(',');
+    if (a === b) return;
+    S.boot = d; S.role = d.role; saveRole(); Store.set('boot:' + d.user.id + ':' + d.role, d);
+    S.data = {}; S.dash = null; enterApp(); toast('Hak akses diperbarui');
+  }).catch(() => { });
+});
+
 // Polling adaptif ringan: segarkan ringkasan & lonceng tugas hanya saat tab terlihat
 let _lastAct = Date.now();
 ['click', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, () => { _lastAct = Date.now(); }, { passive: true }));
@@ -1607,8 +1621,14 @@ $('#btn-install').addEventListener('click', async () => { if (!installEvt) retur
     else { $('#view-login').innerHTML = '<div class="verif card"><div class="skel"></div><div class="skel" style="width:60%"></div><p class="muted">Memulihkan sesi…</p></div>'; showView('view-login'); }
     API.call('bootstrap', {}, { silent: !!cached }).then((d) => {
       const changed = !cached || hashStr(JSON.stringify(cached.menus) + JSON.stringify(cached.refs.v) + JSON.stringify(cached.settings)) !== hashStr(JSON.stringify(d.menus) + JSON.stringify(d.refs.v) + JSON.stringify(d.settings));
+      // Peran bisa berubah dari luar (Admin menambah/mengganti penugasan): sinkronkan dan bangun ulang tampilan
+      const sig = (b) => b ? b.role + '|' + (b.roles || []).map((r) => r.kode).join(',') : '';
+      const roleChanged = !!cached && sig(cached) !== sig(d);
       S.boot = d; S.role = d.role; Store.set('boot:' + sess.uid + ':' + d.role, d);
-      if (!cached) enterApp(); else if (changed) { Ref.build(); renderShell(); }
+      if (roleChanged || d.role !== sess.role) saveRole();
+      if (!cached) enterApp();
+      else if (roleChanged) { S.data = {}; S.dash = null; enterApp(); toast('Hak akses diperbarui: ' + ((d.roles.find((r) => r.kode === d.role) || {}).nama || d.role)); }
+      else if (changed) { Ref.build(); renderShell(); }
     }).catch((e) => { if (!cached && e.code !== 'AUTH') { toast(e.message, 'bad'); showPortal(); } });
     return;
   }
