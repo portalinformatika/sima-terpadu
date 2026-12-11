@@ -160,6 +160,7 @@ const API = {
             if (err.code === 'AUTH' && action !== 'login' && S.token) sessionEnded(err.message);
             throw err;
           }
+          if (write && !(data && data.dryRun) && (/^(akunGenerate|impor|tutupTahun|migrasi)$/.test(action) || (/^(save|remove)$/.test(action) && REF_SRC.test((data && data.table) || '')))) Refs.segarkan();
           return res.data;
         } catch (e) {
           if (e.code || i >= 2) { if (!e.code) setOnline(navigator.onLine); throw e; }
@@ -299,6 +300,25 @@ function canDelete(t, row) { const lv = tableLv(t); return !row._pending && (lv 
 // ---------------------------------------------------------------------
 // 6. REFERENSI (nama siswa, PTK, kelas, dst.)
 // ---------------------------------------------------------------------
+// Nama pengguna/siswa/guru di tabel diambil dari daftar rujukan (refs). Setelah data induk berubah
+// (akun PTK dibuat otomatis, siswa/guru ditambah, impor), daftar itu disegarkan agar tidak tampil sebagai kode.
+const REF_SRC = /^(Siswa|PTK|Kelas|Mapel|Pengguna|Peran)$/;
+const Refs = {
+  _t: null, _akhir: 0,
+  segarkan(lunak) {
+    if (lunak && Date.now() - this._akhir < 60000) return; // dipicu dari tampilan: paling sering 1×/menit, cegah putaran
+    this._akhir = Date.now();
+    clearTimeout(this._t);
+    this._t = setTimeout(async () => {
+      try {
+        const r = await API.call('refs', {}, { silent: true });
+        if (!S.boot) return;
+        S.boot.refs = r; Ref.build(); Store.set('boot:' + S.boot.user.id + ':' + S.role, strip(S.boot));
+        S.views.forEach((v) => { if (v.el.isConnected && !v.el.closest('[hidden]')) v.render(); });
+      } catch (e) { }
+    }, 400);
+  }
+};
 const Ref = {
   _m: null,
   build() {
@@ -316,7 +336,11 @@ const Ref = {
     if (!id) return '';
     if (id === 'SISTEM') return 'Sistem';
     const m = this._m[type];
-    if (m) { const x = m[id]; return x ? x.nama : id; }
+    if (m) {
+      const x = m[id]; if (x) return x.nama;
+      if (type === 'user') { const c = Data.get('Pengguna'); const u = c && c.rows.find((r) => r.ID === id); if (u) return u.Nama || u.Username || id; Refs.segarkan(true); }
+      return id;
+    }
     const t = REF_TABLES[type]; if (!t) return id;
     const c = Data.get(t); if (!c) return id;
     const row = c.rows.find((r) => r.ID === id); if (!row) return id;
